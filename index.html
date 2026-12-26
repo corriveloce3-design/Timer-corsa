@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#102b3a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Allenamento corsa – timer</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1c26;--panel:#142f3e;--blue:#1597c5;--muted:#a9bdc7;--white:#f5f8fa;--green:#43c58a}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(160deg,#102b3a,#07131b);color:var(--white);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh}
+main{max-width:560px;margin:auto;padding:20px 16px 36px}
+h1{font-size:23px;margin:4px 0 3px} .sub{color:var(--muted);font-size:13px;margin-bottom:20px}
+.panel{background:var(--panel);border:1px solid #284858;border-radius:18px;padding:16px;margin:13px 0}
+label{display:block;color:var(--muted);font-size:13px;margin:0 0 7px}
+select,button{font:inherit;border-radius:12px;border:1px solid #426171;background:#0d2430;color:var(--white);padding:12px;width:100%}
+select{margin-bottom:12px}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.big{font-size:58px;font-weight:750;letter-spacing:-2px;text-align:center;font-variant-numeric:tabular-nums;margin:7px 0 0}
+.phase{text-align:center;font-size:21px;font-weight:700;margin-top:3px}
+.detail{text-align:center;color:var(--muted);font-size:13px;margin:6px 0 13px}
+.track{height:9px;background:#294653;border-radius:20px;overflow:hidden}.bar{height:100%;width:0;background:var(--green);transition:width .2s}
+button.primary{background:var(--blue);border-color:var(--blue);font-weight:700}
+button.stop{background:#263e49}button:disabled{opacity:.45}
+.small{font-size:12px;color:var(--muted);line-height:1.5}
+.check{display:flex;align-items:center;gap:9px;margin:8px 0;color:var(--white);font-size:14px}.check input{width:18px;height:18px;accent-color:var(--blue)}
+.status{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin:10px 0}
+.notice{color:#d7e5eb;font-size:13px;line-height:1.5}
+footer{color:#829aa6;font-size:11px;text-align:center;margin-top:18px}
+</style>
+</head>
+<body>
+<main>
+<h1>Timer corsa / camminata</h1>
+<div class="sub">Programma progressivo di 8 settimane – basato sulla scheda fotografata</div>
+
+<section class="panel">
+<label for="session">Settimana e allenamento</label>
+<select id="session"></select>
+<div class="row">
+  <button id="start" class="primary">▶ Avvia</button>
+  <button id="reset" class="stop">↺ Ricomincia</button>
+</div>
+<div class="small" style="margin-top:10px" id="summary"></div>
+</section>
+
+<section class="panel">
+<div class="detail" id="step">Pronto</div>
+<div class="phase" id="phase">Seleziona un allenamento</div>
+<div class="big" id="clock">00:00</div>
+<div class="detail" id="next">Il conto alla rovescia partirà con Avvia</div>
+<div class="track"><div class="bar" id="bar"></div></div>
+<div class="status"><span id="elapsed">Trascorso 00:00</span><span id="remaining">Totale 00:00</span></div>
+</section>
+
+<section class="panel">
+<label>Segnali</label>
+<div class="check"><input type="checkbox" id="sound" checked><span>Suono a ogni cambio di fase</span></div>
+<div class="check"><input type="checkbox" id="voice" checked><span>Annuncio vocale “corri” / “cammina” (se supportato)</span></div>
+<div class="check"><input type="checkbox" id="warm"><span>Aggiungi 5 minuti di camminata prima e dopo (facoltativo)</span></div>
+<div class="small">Nella prima seduta della settimana 1 i 5 minuti iniziali e finali sono già indicati nella scheda: non vengono duplicati.</div>
+</section>
+<section class="panel notice">
+<strong>Uso sul telefono</strong><br>
+Premi Avvia e consenti l'audio. Tieni la pagina aperta durante l'allenamento; su alcuni telefoni il browser può sospendere il timer quando lo schermo è bloccato. Per un risultato più affidabile, disattiva temporaneamente il risparmio energetico e lascia questa pagina in primo piano.
+</section>
+<footer>Le sigle della scheda: C = corsa · M = marcia/camminata. Il timer segnala ogni cambio.</footer>
+</main>
+<script>
+const plans = [
+[[3,1,1],[4,1,1],[5,1,1],[6,1,1],[7,1,1]],
+[[8,1,1],[9,1,1],[10,1,1],[11,1,1],[12,1,1]],
+[[13,1,1],[14,1,1],[15,1,1],[3,2,1],[4,2,1]],
+[[5,2,1],[6,2,1],[7,2,1],[8,2,1],[9,2,1]],
+[[10,2,1],[3,3,1],[4,3,1],[5,3,1],[6,3,1]],
+[[7,3,1],[8,3,1],[2,4,1],[3,4,1],[4,4,1]],
+[[5,4,1],[6,4,1],[1,9,1],[2,9,1],[3,9,1]],
+[[1,14,1],[2,14,1],[1,20,0],[1,25,0],[1,30,0]]
+];
+const labels = ["1ª seduta","2ª seduta","3ª seduta","4ª seduta","5ª seduta"];
+const sel=document.getElementById('session'), startBtn=document.getElementById('start');
+const clock=document.getElementById('clock'),phase=document.getElementById('phase'),step=document.getElementById('step');
+const next=document.getElementById('next'),bar=document.getElementById('bar'),summary=document.getElementById('summary');
+let segments=[],idx=0,left=0,total=0,elapsed=0,interval=null,running=false,ctx=null,wakeLock=null;
+async function keepScreenOn(){
+ if(!('wakeLock' in navigator)) return;
+ try{ if(wakeLock===null || wakeLock.released) wakeLock=await navigator.wakeLock.request('screen'); }catch(e){}
+}
+async function releaseScreenLock(){
+ if(wakeLock){try{await wakeLock.release()}catch(e){} wakeLock=null;}
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible' && running) keepScreenOn();});
+for(let w=0;w<8;w++)for(let d=0;d<5;d++){let o=document.createElement('option');o.value=`${w}-${d}`;o.textContent=`Settimana ${w+1} – ${labels[d]}`;sel.appendChild(o)}
+function mm(s){return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
+function build(){
+ stop();let [w,d]=sel.value.split('-').map(Number),[n,run,walk]=plans[w][d];
+ let s=[];const add=(name,mins)=>{if(mins>0)s.push({name,secs:mins*60})};
+ const warm=document.getElementById('warm').checked;
+ let firstExplicit=(w===0&&d===0);
+ if(warm&&!firstExplicit)add('CAMMINA – riscaldamento',5);
+ if(w===7&&run>=20){add('CORRI',run)} else {
+   for(let i=0;i<n;i++){add('CORRI',run);if(walk)add('CAMMINA',walk)}
+ }
+ if(firstExplicit){ // The printed first workout explicitly includes 5 min before and after.
+   s.unshift({name:'CAMMINA – riscaldamento',secs:300});
+   s.push({name:'CAMMINA – defaticamento',secs:300});
+ } else if(warm)add('CAMMINA – defaticamento',5);
+ segments=s;idx=0;left=s[0].secs;elapsed=0;total=s.reduce((a,x)=>a+x.secs,0);
+ summary.textContent=`${n} × ${run} min corsa${walk?' / '+walk+' min camminata':''} · durata stimata ${mm(total)}${warm?' (con riscaldamento/defaticamento)':''}`;
+ render();
+}
+function render(){
+ if(!segments.length)return;
+ let current=segments[idx];phase.textContent=current.name;clock.textContent=mm(left);
+ step.textContent=`Fase ${idx+1} di ${segments.length}`;
+ next.textContent=idx<segments.length-1?`Poi: ${segments[idx+1].name}`:'Ultima fase';
+ bar.style.width=(elapsed/total*100)+'%';
+ document.getElementById('elapsed').textContent='Trascorso '+mm(elapsed);
+ document.getElementById('remaining').textContent='Totale '+mm(total);
+}
+function beep(){
+ if(document.getElementById('sound').checked){
+  try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();if(ctx.state==='suspended')ctx.resume();
+  const osc=ctx.createOscillator(),gain=ctx.createGain();osc.connect(gain);gain.connect(ctx.destination);
+  osc.frequency.value=880;gain.gain.setValueAtTime(.0001,ctx.currentTime);gain.gain.exponentialRampToValueAtTime(.25,ctx.currentTime+.02);gain.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+.35);osc.start();osc.stop(ctx.currentTime+.36);}catch(e){}
+ }
+ if(document.getElementById('voice').checked&&'speechSynthesis'in window){speechSynthesis.cancel();let u=new SpeechSynthesisUtterance(segments[idx].name.includes('CORRI')?'Corri': 'Cammina');u.lang='it-IT';speechSynthesis.speak(u)}
+ if(navigator.vibrate)navigator.vibrate([180,80,180]);
+}
+function tick(){
+ if(left>0){left--;elapsed++;render()}
+ if(left===0){
+  if(idx<segments.length-1){idx++;left=segments[idx].secs;beep();render()}
+  else{stop();phase.textContent='ALLENAMENTO COMPLETATO';clock.textContent='00:00';step.textContent='Ottimo lavoro';next.textContent='Sessione terminata';bar.style.width='100%';startBtn.textContent='▶ Avvia';}
+ }
+}
+function stop(){if(interval){clearInterval(interval);interval=null}running=false;releaseScreenLock();startBtn.textContent='▶ Avvia'}
+startBtn.onclick=()=>{
+ if(running){stop();return}
+ if(!segments.length)build();
+ if(left===0){idx=0;elapsed=0;left=segments[0].secs;render()}
+ try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();ctx.resume()}catch(e){}
+ running=true;keepScreenOn();startBtn.textContent='Ⅱ Pausa';interval=setInterval(tick,1000);
+};
+document.getElementById('reset').onclick=()=>build();
+sel.onchange=build;
+document.getElementById('warm').onchange=build;
+build();
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+}
+</script>
+</body></html>
